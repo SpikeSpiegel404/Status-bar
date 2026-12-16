@@ -1,0 +1,27 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -e
+          unzip -o StatusBlend-v7-source.zip -d app
+          cd app
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          JAR=$ANDROID_HOME/platforms/android-34/android.jar
+          mkdir -p obj dex
+          $BT/aapt2 compile --dir res -o res.zip
+          $BT/aapt2 link -I $JAR --manifest AndroidManifest.xml res.zip -o unsigned.apk
+          javac --release 11 -classpath $JAR -d obj src/*.java
+          $BT/d8 --min-api 31 --lib $JAR --output dex $(find obj -name '*.class')
+          (cd dex && zip -q ../unsigned.apk classes.dex)
+          $BT/zipalign -f 4 unsigned.apk aligned.apk
+          keytool -genkeypair -keystore k.jks -storepass android -keypass android -alias k -keyalg RSA -validity 10000 -dname CN=StatusBlend
+          $BT/apksigner sign --ks k.jks --ks-pass pass:android --out ../StatusBlend.apk aligned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StatusBlend-apk
+          path: StatusBlend.apk
